@@ -221,7 +221,7 @@ export default function App() {
     )
   }
 
-  if (!playlistId) return <NewPlaylist onCreate={createPlaylist} />
+  if (!playlistId) return <NewPlaylist onCreate={createPlaylist} error={notice?.kind === 'error' ? notice.text : null} />
 
   return (
     <div className="app">
@@ -293,8 +293,14 @@ export default function App() {
   )
 }
 
-function NewPlaylist({ onCreate }) {
+function NewPlaylist({ onCreate, error }) {
   const [name, setName] = useState('')
+  const [creating, setCreating] = useState(false)
+  async function create() {
+    setCreating(true)
+    await onCreate(name)
+    setCreating(false)
+  }
   return (
     <div className="new-playlist">
       <div className="wordmark big">MIXTAPE</div>
@@ -308,12 +314,17 @@ function NewPlaylist({ onCreate }) {
           placeholder="Name your playlist"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onCreate(name)}
+          onKeyDown={(e) => e.key === 'Enter' && create()}
         />
-        <button className="btn primary" onClick={() => onCreate(name)}>
-          Create playlist
+        <button className="btn primary" onClick={create} disabled={creating}>
+          {creating ? 'Creating…' : 'Create playlist'}
         </button>
       </div>
+      {error && (
+        <p className="error-text" role="alert">
+          Couldn't create the playlist: {error}
+        </p>
+      )}
     </div>
   )
 }

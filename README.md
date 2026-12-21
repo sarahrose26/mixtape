@@ -31,7 +31,7 @@ Changes show up live for everyone who has it open.
 | YouTube Data API key | console.cloud.google.com | Free (10,000 units/day) |
 | Supabase project | supabase.com | Free tier |
 | Hosting | vercel.com | Free tier |
-| Odesli key (optional) | email developers@song.link | Free; only if you hit the ~10 lookups/min limit |
+| Odesli key (optional) | email developers@song.link | Free; only if you hit the ~10 lookups/min limit. Add in Vercel as `ODESLI_KEY` |
 
 Quota use: pasting a link that Odesli matches directly costs 1 YouTube unit. A title search
 (Qobuz, unmatched songs, Swap, Search YouTube) costs about 100. That's roughly 100 searches a
@@ -62,7 +62,7 @@ day on the free quota.
 2. At vercel.com, **Add New → Project** and import that repository. It detects Vite.
 3. Under **Environment Variables**, add the values from `.env.example`:
    `VITE_YOUTUBE_API_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
-   (and `VITE_ODESLI_KEY` if you have one).
+   Paste your actual key or address into each **Value** box and choose **Config**.
 4. Click **Deploy**. Add the address Vercel gives you to the YouTube key's website list.
 5. Open the site, create a playlist, click **Copy share link**, and send it to your
    collaborator.
@@ -77,6 +77,9 @@ npm install
 npm run dev            # opens at http://localhost:5173
 ```
 
+`npm run dev` doesn't run the `api/` folder, so pasted links ask for the title and
+artist. To test link lookups locally, use `npx vercel dev` instead.
+
 ## Project layout
 
 ```
@@ -88,11 +91,12 @@ src/
     SwapPicker.jsx        pick which YouTube upload plays for a song
     Playlist.jsx          tracklist, ••• menu, "Open in …" links
   lib/
-    links.js              reads pasted links, talks to Odesli
+    links.js              reads pasted links, asks api/odesli.js about them
     resolve.js            turns a link or title into a playable YouTube video
     youtube.js            YouTube search, video details, player loader
     supabase.js           database connection
 supabase/schema.sql       database tables and access rules
+api/odesli.js             runs on Vercel: looks links up on Odesli for the app
 ```
 
 ## Known limits

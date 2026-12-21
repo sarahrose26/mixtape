@@ -1,8 +1,6 @@
 // Reading pasted links and finding the same song on other services.
 // Cross-service lookups use Odesli (song.link): free, ~10 lookups/min without a key.
 
-const ODESLI_KEY = import.meta.env.VITE_ODESLI_KEY
-
 export const SERVICE_NAMES = {
   spotify: 'Spotify',
   appleMusic: 'Apple Music',
@@ -98,11 +96,10 @@ function messageFor(kind) {
 // Asks Odesli for the song's details and its links on other services.
 // Returns null when Odesli doesn't know the link or can't be reached.
 export async function lookupOnOdesli(url) {
-  const qs = new URLSearchParams({ url, userCountry: 'US' })
-  if (ODESLI_KEY) qs.set('key', ODESLI_KEY)
+  // Goes through our own server function (api/odesli.js); Odesli blocks direct browser requests.
   let res
   try {
-    res = await fetch(`https://api.song.link/v1-alpha.1/links?${qs}`)
+    res = await fetch(`/api/odesli?${new URLSearchParams({ url })}`)
   } catch {
     return null
   }

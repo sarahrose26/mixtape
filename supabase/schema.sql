@@ -35,6 +35,12 @@ alter table tracks add column if not exists duration_seconds integer;
 
 create index if not exists tracks_playlist_idx on tracks (playlist_id, position);
 
+-- Let the app's public (anon) key use these two tables.
+-- Newer Supabase projects don't allow this until it's granted.
+grant usage on schema public to anon;
+grant select, insert, update on public.playlists to anon;
+grant select, insert, update, delete on public.tracks to anon;
+
 -- Access: anyone with a playlist's link can read and edit it. No accounts.
 alter table playlists enable row level security;
 alter table tracks enable row level security;
