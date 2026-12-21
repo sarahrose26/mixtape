@@ -36,8 +36,8 @@ export default function Playlist({ tracks, currentTrackId, onPlay, onRemove, onM
                   <span className="strong ellipsis">{t.title}</span>
                   <span className="muted small">
                     {t.artist || t.channel}
-                    {t.added_by ? ` · ${t.added_by}` : ''}
-                    {t.source_service ? ` via ${SERVICE_NAMES[t.source_service]}` : ''}
+                    {t.added_by ? ` · added by ${t.added_by}` : ''}
+                    {t.source_service ? `${t.added_by ? '' : ' ·'} from ${SERVICE_NAMES[t.source_service]}` : ''}
                   </span>
                 </span>
               </button>

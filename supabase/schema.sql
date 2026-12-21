@@ -8,6 +8,9 @@ create table if not exists playlists (
   created_at timestamptz not null default now()
 );
 
+-- Archived playlists are hidden from the home screen's main list
+alter table playlists add column if not exists archived boolean not null default false;
+
 create table if not exists tracks (
   id uuid primary key default gen_random_uuid(),
   playlist_id uuid not null references playlists(id) on delete cascade,

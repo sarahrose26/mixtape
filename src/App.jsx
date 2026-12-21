@@ -6,6 +6,8 @@ import AddSong from './components/AddSong'
 import Player from './components/Player'
 import Playlist from './components/Playlist'
 import SwapPicker from './components/SwapPicker'
+import Home from './components/Home'
+import NamePrompt from './components/NamePrompt'
 
 function getPlaylistIdFromUrl() {
   return new URLSearchParams(window.location.search).get('p')
@@ -28,6 +30,7 @@ export default function App() {
   const [notice, setNotice] = useState(null) // { kind: 'error' | 'info', text }
   const [swapTarget, setSwapTarget] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [nameRequest, setNameRequest] = useState(null) // resolver while the name prompt is open
   const skipStreak = useRef(0)
 
   const sortedTracks = useMemo(() => [...tracks].sort((a, b) => a.position - b.position), [tracks])
@@ -89,7 +92,18 @@ export default function App() {
     setPlaylistId(data.id)
   }
 
+  // Resolves with the person's name, asking for it first if this device doesn't know it yet
+  async function ensureName() {
+    if (nickname.trim()) return nickname.trim()
+    const name = await new Promise((resolve) => setNameRequest(() => resolve))
+    setNameRequest(null)
+    if (name) saveNickname(name)
+    return name
+  }
+
   async function addTrack(draft) {
+    const addedBy = await ensureName()
+    if (!addedBy) return false
     let duration = null
     try {
       const [video] = await getVideos([draft.videoId])
@@ -106,7 +120,7 @@ export default function App() {
         title: draft.title,
         artist: draft.artist,
         thumbnail: draft.thumbnail,
-        added_by: nickname.trim() || null,
+        added_by: addedBy,
         source_service: draft.sourceService,
         source_url: draft.sourceUrl,
         services: draft.services || {},
@@ -200,6 +214,12 @@ export default function App() {
     }
   }
 
+  async function restorePlaylist() {
+    const { error } = await supabase.from('playlists').update({ archived: false }).eq('id', playlistId)
+    if (error) fail(error.message)
+    else setPlaylist((p) => ({ ...p, archived: false }))
+  }
+
   async function copyShareLink() {
     try {
       await navigator.clipboard.writeText(window.location.href)
@@ -222,12 +242,14 @@ export default function App() {
     )
   }
 
-  if (!playlistId) return <NewPlaylist onCreate={createPlaylist} error={notice?.kind === 'error' ? notice.text : null} />
+  if (!playlistId) return <Home onCreate={createPlaylist} error={notice?.kind === 'error' ? notice.text : null} />
 
   return (
     <div className="app">
       <header className="topbar">
-        <div className="wordmark">MIXTAPE</div>
+        <a className="wordmark" href="/" title="All playlists">
+          MIXTAPE
+        </a>
         <div className="playlist-name">{playlist?.name || '…'}</div>
         <div className="topbar-right">
           <label className="you">
@@ -247,6 +269,15 @@ export default function App() {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
+          </button>
+        </div>
+      )}
+
+      {playlist?.archived && (
+        <div className="notice" role="status">
+          <span>This playlist is archived, so it's hidden from the main list. You can still play and edit it.</span>
+          <button className="btn small" onClick={restorePlaylist}>
+            Restore
           </button>
         </div>
       )}
@@ -281,6 +312,8 @@ export default function App() {
         </section>
       </main>
 
+      {nameRequest && <NamePrompt onDone={nameRequest} />}
+
       {swapTarget && (
         <SwapPicker
           title={swapTarget.title}
@@ -289,42 +322,6 @@ export default function App() {
           onClose={() => setSwapTarget(null)}
           onPick={(video) => swapVersion(swapTarget, video)}
         />
-      )}
-    </div>
-  )
-}
-
-function NewPlaylist({ onCreate, error }) {
-  const [name, setName] = useState('')
-  const [creating, setCreating] = useState(false)
-  async function create() {
-    setCreating(true)
-    await onCreate(name)
-    setCreating(false)
-  }
-  return (
-    <div className="new-playlist">
-      <div className="wordmark big">MIXTAPE</div>
-      <p className="tagline">
-        One playlist for friends on different streaming services. Make one, share the link, and add songs from
-        wherever you listen.
-      </p>
-      <div className="row center">
-        <input
-          aria-label="Playlist name"
-          placeholder="Name your playlist"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && create()}
-        />
-        <button className="btn primary" onClick={create} disabled={creating}>
-          {creating ? 'Creating…' : 'Create playlist'}
-        </button>
-      </div>
-      {error && (
-        <p className="error-text" role="alert">
-          Couldn't create the playlist: {error}
-        </p>
       )}
     </div>
   )
