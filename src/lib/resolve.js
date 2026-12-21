@@ -1,5 +1,5 @@
 // Turns a pasted link (or a typed title + artist) into a YouTube video the player can play.
-import { parseLink, lookupOnOdesli } from './links'
+import { parseLink, lookupLink, lookupServicesByName, songFromVideo } from './links'
 import { searchYouTube, getVideos } from './youtube'
 
 // Ranks YouTube search results so the studio version beats covers, live cuts and lyric videos.
@@ -12,16 +12,22 @@ const PENALTIES = [
   [/\b(reaction|tutorial|lesson|instrumental)\b/i, -2],
 ]
 
+// A score this high means an official upload of the right song, so no "check it" flag.
+const CONFIDENT = 7
+
+const squash = (s = '') => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
 export function scoreCandidate(candidate, title = '', artist = '') {
   const t = candidate.title.toLowerCase()
   const ch = candidate.channel.toLowerCase()
   const wanted = `${title} ${artist}`.toLowerCase()
+  const firstArtist = squash(artist.split(/,|&| feat\.?| ft\.?/i)[0])
   let score = 0
   if (ch.endsWith(' - topic')) score += 4 // YouTube's auto-generated "official audio" channels
-  if (artist && ch.includes(artist.toLowerCase())) score += 3
+  if (firstArtist && squash(ch).includes(firstArtist)) score += 3 // e.g. "Fleetwood Mac - Topic", "FleetwoodMacVEVO"
   if (/official audio/.test(t)) score += 2
   else if (/official (music )?video/.test(t)) score += 1
-  if (title && t.includes(title.toLowerCase())) score += 2
+  if (title && squash(t).includes(squash(cleanTitle(title)))) score += 2
   for (const [re, penalty] of PENALTIES) {
     // Don't penalize "live" if the song is actually called something "Live"
     if (re.test(t) && !re.test(wanted)) score += penalty
@@ -29,11 +35,19 @@ export function scoreCandidate(candidate, title = '', artist = '') {
   return score
 }
 
+// "Dreams - 2004 Remaster" -> "Dreams", so searches and comparisons aren't thrown off
+function cleanTitle(title) {
+  return title
+    .replace(/\s*[-–]\s*\d{4}\s*remaster(ed)?.*$/i, '')
+    .replace(/\s*[([][^)\]]*remaster[^)\]]*[)\]]/gi, '')
+    .trim()
+}
+
 export async function findYouTubeMatches(title, artist) {
-  const query = `${artist || ''} ${title}`.trim()
+  const query = `${artist || ''} ${cleanTitle(title)}`.trim()
   const results = await searchYouTube(query, 8)
   return results
-    .map((r) => ({ ...r, score: scoreCandidate(r, title, artist) }))
+    .map((r) => ({ ...r, score: scoreCandidate(r, title, artist || '') }))
     .sort((a, b) => b.score - a.score)
 }
 
@@ -59,77 +73,45 @@ export async function resolvePastedLink(raw) {
   const source = parseLink(raw)
   if (source.error) return { status: 'error', message: source.error }
 
-  if (source.service === 'qobuz') {
-    return {
-      status: 'needsDetails',
-      source,
-      reason: "Qobuz links can't be read automatically. Type the song and artist and we'll find it.",
-    }
-  }
-
-  let info = null
-  try {
-    info = await lookupOnOdesli(source.url)
-  } catch (err) {
-    return { status: 'error', message: err.message }
-  }
-
   // A YouTube link already names the video to play.
   if (source.videoId) {
     const [video] = await getVideos([source.videoId])
     if (!video) return { status: 'error', message: "That YouTube video couldn't be found. It may be private or removed." }
-    const services = { ...(info?.services || {}), youtube: `https://www.youtube.com/watch?v=${video.videoId}` }
+    const song = songFromVideo(video.title, video.channel)
+    const services = { youtube: `https://www.youtube.com/watch?v=${video.videoId}` }
     if (video.embeddable) {
       return {
         status: 'preview',
-        draft: draftFrom({
-          title: info?.title || video.title,
-          artist: info?.artist || video.channel,
-          thumbnail: info?.thumbnail,
-          match: video,
-          source,
-          services,
-          needsCheck: false,
-        }),
+        draft: {
+          ...draftFrom({ ...song, match: video, source, services, needsCheck: false }),
+          lookUpOtherServices: true,
+        },
       }
     }
     // The uploader blocked playback on other sites, so look for another upload.
-    return matchBySearch(info?.title || video.title, info?.artist || '', source, services, info?.thumbnail)
+    return matchBySearch(song.title, song.artist, source, services, null)
   }
 
-  if (info?.title && info.youtubeId) {
-    return {
-      status: 'preview',
-      draft: draftFrom({
-        title: info.title,
-        artist: info.artist,
-        thumbnail: info.thumbnail,
-        match: {
-          videoId: info.youtubeId,
-          title: `${info.artist} – ${info.title}`,
-          channel: info.artist,
-          thumbnail: `https://i.ytimg.com/vi/${info.youtubeId}/mqdefault.jpg`,
-        },
-        source,
-        services: info.services,
-        needsCheck: false,
-      }),
-    }
-  }
-
+  const info = await lookupLink(source.url)
   if (info?.title) {
-    return matchBySearch(info.title, info.artist, source, info.services, info.thumbnail)
+    return matchBySearch(info.title, info.artist || '', source, info.services, info.thumbnail)
   }
 
+  const name = source.service === 'qobuz' ? 'Qobuz links' : 'That link'
   return {
     status: 'needsDetails',
     source,
-    reason: "That link couldn't be read automatically. Type the song and artist and we'll find it.",
+    reason: `${name} couldn't be read automatically. Type the song and artist and we'll find it.`,
   }
 }
 
 export async function resolveFromDetails(source, title, artist) {
-  return matchBySearch(title, artist, source, {}, null)
+  const [result, services] = await Promise.all([
+    matchBySearch(title, artist, source, {}, null),
+    lookupServicesByName(title, artist).catch(() => ({})),
+  ])
+  if (result.status === 'preview') result.draft.services = services
+  return result
 }
 
 async function matchBySearch(title, artist, source, services, thumbnail) {
@@ -140,8 +122,17 @@ async function matchBySearch(title, artist, source, services, thumbnail) {
       message: `No YouTube results for “${title}”. Check the spelling, or switch to Search YouTube.`,
     }
   }
+  const best = candidates[0]
   return {
     status: 'preview',
-    draft: draftFrom({ title, artist, thumbnail, match: candidates[0], source, services, needsCheck: true }),
+    draft: draftFrom({
+      title,
+      artist,
+      thumbnail,
+      match: best,
+      source,
+      services,
+      needsCheck: best.score < CONFIDENT,
+    }),
   }
 }

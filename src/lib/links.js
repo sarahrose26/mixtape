@@ -1,5 +1,5 @@
 // Reading pasted links and finding the same song on other services.
-// Cross-service lookups use Odesli (song.link): free, ~10 lookups/min without a key.
+// Song details come from our own server function, api/lookup.js.
 
 export const SERVICE_NAMES = {
   spotify: 'Spotify',
@@ -93,62 +93,59 @@ function messageFor(kind) {
   return `That's ${KIND_WORDS[kind]} link. Paste a link to a single song, or switch to Search YouTube.`
 }
 
-// Asks Odesli for the song's details and its links on other services.
-// Returns null when Odesli doesn't know the link or can't be reached.
-export async function lookupOnOdesli(url) {
-  // Goes through our own server function (api/odesli.js); Odesli blocks direct browser requests.
-  let res
+// Asks our server function (api/lookup.js) to read a song link.
+// Returns { title, artist, thumbnail, duration, services } or null if the link couldn't be read.
+export async function lookupLink(url) {
+  return callLookup({ url })
+}
+
+// Finds the song's links on other services from its title and artist.
+export async function lookupServicesByName(title, artist) {
+  const result = await callLookup({ title, artist: artist || '' })
+  return result?.services || {}
+}
+
+async function callLookup(params) {
   try {
-    res = await fetch(`/api/odesli?${new URLSearchParams({ url })}`)
+    const res = await fetch(`/api/lookup?${new URLSearchParams(params)}`)
+    if (!res.ok) return null
+    return await res.json()
   } catch {
     return null
   }
-  if (res.status === 429) {
-    const err = new Error('Too many lookups in a row. Wait a minute, then paste the link again.')
-    err.rateLimited = true
-    throw err
-  }
-  if (!res.ok) return null
-  const data = await res.json().catch(() => null)
-  if (!data) return null
-
-  const entity = data.entitiesByUniqueId?.[data.entityUniqueId] || {}
-  const by = data.linksByPlatform || {}
-  const ytEntity = by.youtube?.entityUniqueId || by.youtubeMusic?.entityUniqueId
-  const services = {}
-  for (const key of ['spotify', 'appleMusic', 'tidal', 'deezer', 'youtube', 'amazonMusic']) {
-    if (by[key]?.url) services[key] = by[key].url
-  }
-  return {
-    title: entity.title || null,
-    artist: entity.artistName || null,
-    thumbnail: entity.thumbnailUrl || null,
-    youtubeId: ytEntity ? ytEntity.split('::')[1] : null,
-    services,
-  }
 }
 
-// Odesli doesn't cover Qobuz, so the chip opens a Qobuz search for the song.
+// Turns a YouTube video title like "Fleetwood Mac - Dreams (Official Audio)" into a title and artist.
+export function songFromVideo(videoTitle, channel = '') {
+  const cleaned = videoTitle
+    .replace(/\s*[([][^)\]]*(official|audio|video|lyric|visualizer|hd|4k|remaster)[^)\]]*[)\]]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const dash = cleaned.match(/^(.+?)\s+[-–—]\s+(.+)$/)
+  if (dash) return { artist: dash[1].trim(), title: dash[2].trim() }
+  return { title: cleaned, artist: channel.replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').trim() }
+}
+
+// Search pages, used when we don't have the exact song link for a service.
+const SEARCH_URLS = {
+  spotify: (q) => `https://open.spotify.com/search/${encodeURIComponent(q)}`,
+  appleMusic: (q) => `https://music.apple.com/us/search?term=${encodeURIComponent(q)}`,
+  tidal: (q) => `https://listen.tidal.com/search?q=${encodeURIComponent(q)}`,
+  deezer: (q) => `https://www.deezer.com/search/${encodeURIComponent(q)}`,
+  qobuz: (q) => `https://play.qobuz.com/search?q=${encodeURIComponent(q)}`,
+}
+
 export function qobuzSearchUrl(title, artist) {
-  const q = encodeURIComponent(`${title} ${artist || ''}`.trim())
-  return `https://play.qobuz.com/search?q=${q}`
+  return SEARCH_URLS.qobuz(`${title} ${artist || ''}`.trim())
 }
 
-// The "Open in …" chips for a saved track, in a fixed order.
+// The "Open in …" chips for a saved track: the exact song where we know it,
+// otherwise a search for it in that service.
 export function openInLinks(track) {
-  const links = []
   const services = track.services || {}
-  for (const key of ['spotify', 'appleMusic', 'tidal', 'deezer']) {
-    const href = services[key] || (track.source_service === key ? track.source_url : null)
-    if (href) links.push({ key, label: SERVICE_NAMES[key], href })
-  }
-  links.push({
-    key: 'qobuz',
-    label: 'Qobuz',
-    href:
-      track.source_service === 'qobuz' && track.source_url
-        ? track.source_url
-        : qobuzSearchUrl(track.title, track.artist || track.channel),
+  const query = `${track.title} ${track.artist || track.channel || ''}`.trim()
+  return ['spotify', 'appleMusic', 'tidal', 'deezer', 'qobuz'].map((key) => {
+    const exact = track.source_service === key ? track.source_url : services[key]
+    return { key, label: SERVICE_NAMES[key], href: exact || SEARCH_URLS[key](query), exact: Boolean(exact) }
   })
-  return links
 }

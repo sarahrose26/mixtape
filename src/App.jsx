@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, supabaseConfigured } from './lib/supabase'
-import { lookupOnOdesli } from './lib/links'
+import { lookupServicesByName, songFromVideo } from './lib/links'
 import { getVideos } from './lib/youtube'
 import AddSong from './components/AddSong'
 import Player from './components/Player'
@@ -121,14 +121,15 @@ export default function App() {
       return false
     }
 
-    // Songs added from YouTube search get their Spotify/Apple Music/etc. links in the background
-    if (draft.lookUpOtherServices && draft.sourceUrl) {
-      lookupOnOdesli(draft.sourceUrl)
-        .then((info) => {
-          if (info && Object.keys(info.services).length) {
+    // Songs added from YouTube get their Apple Music/Deezer links in the background
+    if (draft.lookUpOtherServices) {
+      const song = songFromVideo(draft.matchTitle || draft.title, draft.artist)
+      lookupServicesByName(song.title, song.artist)
+        .then((services) => {
+          if (Object.keys(services).length) {
             return supabase
               .from('tracks')
-              .update({ services: { ...draft.services, ...info.services } })
+              .update({ services: { ...draft.services, ...services } })
               .eq('id', data.id)
           }
         })

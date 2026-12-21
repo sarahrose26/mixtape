@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { resolvePastedLink, resolveFromDetails } from '../lib/resolve'
 import { searchYouTube } from '../lib/youtube'
-import { SERVICE_NAMES } from '../lib/links'
+import { SERVICE_NAMES, songFromVideo } from '../lib/links'
 import SwapPicker from './SwapPicker'
 
 export default function AddSong({ onAdd }) {
@@ -197,10 +197,11 @@ function SearchYouTube({ onAdd }) {
   }
 
   async function add(r) {
+    const song = songFromVideo(r.title, r.channel)
     const ok = await onAdd({
       videoId: r.videoId,
-      title: r.title,
-      artist: r.channel,
+      title: song.title,
+      artist: song.artist,
       thumbnail: r.thumbnail,
       matchTitle: r.title,
       sourceService: 'youtube',

@@ -9,17 +9,20 @@ Changes show up live for everyone who has it open.
 
 ## How it works
 
-- **Paste a link.** The app reads which service it's from and asks Odesli (song.link) for the
-  song's title, artist, cover art, and its links on other services, including YouTube.
+- **Paste a link.** A small server function (`api/lookup.js`) reads the song's title, artist and
+  cover from the service: Spotify's embed page, Apple's iTunes lookup, Deezer's public API, or
+  Tidal's page details. No keys needed. The app then finds the song on YouTube.
 - **One player.** Every song is played through an embedded YouTube player, since YouTube is
   the one service anyone can play without a paid login.
-- **When there's no direct YouTube match**, the app searches YouTube by title and artist and
-  ranks the results so official and "Topic" uploads beat covers, live versions and karaoke.
-  These songs get a "check it's the right version" flag until someone confirms or swaps them.
-- **Qobuz links** can't be read automatically (Odesli doesn't cover Qobuz), so the app asks
-  for the title and artist, then searches.
+- **Finding it on YouTube:** the app searches YouTube by title and artist and ranks the
+  results so official and "Topic" uploads beat covers, live versions and karaoke. When the best
+  result isn't clearly official, the song gets a "check it's the right version" flag until
+  someone confirms or swaps it.
+- **Qobuz links** are read when Qobuz provides page details; otherwise the app asks for the
+  title and artist, then searches.
 - **"Open in …" links** on every song let each person play the full-quality version in their
-  own app.
+  own app. Apple Music, Deezer and the service the link came from open the exact song; the
+  others open a search for it in that app.
 - **Swap version** (in a song's ••• menu) picks a different YouTube upload for that song.
 - **Songs that won't play** (uploader blocked embedding, video removed) are skipped
   automatically and flagged so someone can swap them.
@@ -31,11 +34,9 @@ Changes show up live for everyone who has it open.
 | YouTube Data API key | console.cloud.google.com | Free (10,000 units/day) |
 | Supabase project | supabase.com | Free tier |
 | Hosting | vercel.com | Free tier |
-| Odesli key (optional) | email developers@song.link | Free; only if you hit the ~10 lookups/min limit. Add in Vercel as `ODESLI_KEY` |
 
-Quota use: pasting a link that Odesli matches directly costs 1 YouTube unit. A title search
-(Qobuz, unmatched songs, Swap, Search YouTube) costs about 100. That's roughly 100 searches a
-day on the free quota.
+Quota use: each pasted link (other than a YouTube link) and each Search YouTube costs about
+100 of YouTube's 10,000 free daily units, so roughly 100 a day. A pasted YouTube link costs 1.
 
 ## Setup
 
@@ -91,20 +92,20 @@ src/
     SwapPicker.jsx        pick which YouTube upload plays for a song
     Playlist.jsx          tracklist, ••• menu, "Open in …" links
   lib/
-    links.js              reads pasted links, asks api/odesli.js about them
+    links.js              reads pasted links, asks api/lookup.js about them
     resolve.js            turns a link or title into a playable YouTube video
     youtube.js            YouTube search, video details, player loader
     supabase.js           database connection
 supabase/schema.sql       database tables and access rules
-api/odesli.js             runs on Vercel: looks links up on Odesli for the app
+api/lookup.js             runs on Vercel: reads song links, finds Apple Music/Deezer links
 ```
 
 ## Known limits
 
 - **The link is the key.** Anyone with a playlist's address can edit it.
 - **Audio is YouTube quality.** The "Open in …" links are the way to the full-quality version.
-- **Odesli allows about 10 lookups a minute** without a key. Pasting many songs quickly will
-  show a "wait a minute" message.
+- **Reading song pages can break** if Spotify, Tidal or Qobuz redesigns theirs. Typing the
+  title and artist always works as a fallback.
 - **Title search can pick the wrong upload** now and then; that's what the check flag and
   Swap are for.
 
@@ -113,5 +114,4 @@ api/odesli.js             runs on Vercel: looks links up on Odesli for the app
 - Rename playlists; a list of playlists you've made
 - Drag-and-drop reordering
 - View-only share links
-- A small server function to read Qobuz links automatically
 - Export the playlist to Spotify or Apple Music (needs each person to log in)
