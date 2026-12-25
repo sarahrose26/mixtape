@@ -24,6 +24,11 @@ Changes show up live for everyone who has it open.
   own app. Apple Music, Deezer and the service the link came from open the exact song; the
   others open a search for it in that app.
 - **Swap version** (in a song's ••• menu) picks a different YouTube upload for that song.
+- **Link previews:** sharing a playlist link in a text or chat shows its name, first songs and
+  who added them, over the Mixtape image (`public/og.png`). A small server function
+  (`api/share.js`) writes these into the page, since messaging apps don't run the app's code.
+  Previews can lag up to 5 minutes behind new songs, and apps like iMessage keep their own copy
+  of a preview once it's been shown.
 - **Songs that won't play** (uploader blocked embedding, video removed) are skipped
   automatically and flagged so someone can swap them.
 
@@ -98,6 +103,9 @@ src/
     supabase.js           database connection
 supabase/schema.sql       database tables and access rules
 api/lookup.js             runs on Vercel: reads song links, finds Apple Music/Deezer links
+api/share.js              runs on Vercel: adds link-preview details to the page
+vercel.json               sends the main address through api/share.js
+public/og.png             the link-preview image
 ```
 
 ## Known limits
